@@ -1,6 +1,10 @@
 [Unit]
 Description=Tachometer Dashboard Server (Express)
-After=network.target
+# Erst starten, wenn das Netzwerk wirklich steht (nicht nur "konfiguriert").
+Wants=network-online.target
+After=network-online.target
+# Nie aufgeben: ohne das stoppt systemd nach zu vielen Fehlstarts beim Boot.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

@@ -29,6 +29,20 @@ fi
 # Kurz warten, bis der Desktop/Display bereit ist
 sleep 8
 
+# Warten, bis der Tachometer-Server antwortet. Sonst zeigt Chromium nach dem
+# Boot eine leere Seite und lädt nicht von selbst neu.
+HEALTH_URL="http://localhost:3001/api/health"
+for i in $(seq 1 120); do
+  if curl -sf "$HEALTH_URL" > /dev/null 2>&1; then
+    echo "Server erreichbar nach ${i}s."
+    break
+  fi
+  if [ "$i" -eq 120 ]; then
+    echo "Warnung: Server nach 120s nicht erreichbar – starte Chromium trotzdem."
+  fi
+  sleep 1
+done
+
 # Chromium im Kiosk-Modus starten; bei Absturz automatisch neu starten
 while true; do
   /usr/bin/chromium \
