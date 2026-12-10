@@ -26,6 +26,36 @@ else
   echo "Warnung: Weder unclutter-xfixes noch unclutter gefunden."
 fi
 
+# Chromium übernimmt "cursor: none" (siehe ?kiosk=1) erst beim ersten
+# Maus-Ereignis – bis dahin bleibt der Zeiger sichtbar, bis man den Touchscreen
+# berührt. Deshalb den Zeiger nach dem Laden der Seite per Software minimal
+# bewegen (1 px hin und zurück). Unterstützt X11 (xdotool) und Wayland/labwc
+# (wlrctl, alternativ ydotool).
+nudge_pointer() {
+  if [ -n "$WAYLAND_DISPLAY" ]; then
+    if command -v wlrctl >/dev/null 2>&1; then
+      wlrctl pointer move 1 0 && wlrctl pointer move -1 0
+      return
+    elif command -v ydotool >/dev/null 2>&1; then
+      ydotool mousemove -x 1 -y 0 && ydotool mousemove -x -1 -y 0
+      return
+    fi
+  fi
+  if command -v xdotool >/dev/null 2>&1; then
+    xdotool mousemove_relative -- 1 0 && xdotool mousemove_relative -- -1 0
+    return
+  fi
+  echo "Warnung: Weder wlrctl/ydotool (Wayland) noch xdotool (X11) gefunden – Cursor bleibt bis zur ersten Berührung sichtbar."
+}
+
+# Nach dem Chromium-Start mehrfach anstoßen, falls die Seite länger lädt.
+hide_cursor_after_start() {
+  for delay in 4 4 6 10; do
+    sleep "$delay"
+    nudge_pointer >/dev/null 2>&1 || true
+  done
+}
+
 # Kurz warten, bis der Desktop/Display bereit ist
 sleep 8
 
@@ -45,6 +75,7 @@ done
 
 # Chromium im Kiosk-Modus starten; bei Absturz automatisch neu starten
 while true; do
+  hide_cursor_after_start &
   /usr/bin/chromium \
     --kiosk \
     --noerrdialogs \

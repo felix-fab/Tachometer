@@ -314,7 +314,43 @@ export default function Stats() {
         </div>
 
         <div className={styles.rightColumn}>
-          {/* EdenAI stats (rechts neben der Uhr) */}
+          {/* Claude-Abo-Nutzung (Sitzungs- & Wochenlimit), oben rechts */}
+          {claudeEnabled && (
+            <section className={`${styles.card} ${styles.cardClaude}`}>
+              <div className={styles.cardHeader}>
+                <h2 className={styles.cardTitle}>Claude Abo</h2>
+                {claudeUsage?.subscriptionType && (
+                  <span className={styles.cardMeta}>
+                    {claudeUsage.subscriptionType.toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              {loading && !data ? (
+                <p className={styles.empty}>Lädt…</p>
+              ) : !claudeUsage || claudeUsage.configured === false ? (
+                <div className={styles.unconfigured}>
+                  <p className={styles.empty}>Claude ist nicht konfiguriert.</p>
+                  <p className={styles.hint}>
+                    Trage einen Token unter{' '}
+                    <strong>Einstellungen → Stats &amp; Monitoring</strong> ein.
+                  </p>
+                </div>
+              ) : claudeUsage.error ? (
+                <p className={styles.error}>{claudeUsage.error}</p>
+              ) : claudeWindows.length === 0 ? (
+                <p className={styles.empty}>Keine Nutzungsdaten verfügbar.</p>
+              ) : (
+                <div className={styles.usageList}>
+                  {claudeWindows.map(({ value, win }) => (
+                    <UsageMeter key={value} label={CLAUDE_LABELS[value]} win={win} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* EdenAI stats (unter der Claude-Karte) */}
           {edenaiEnabled && (
           <section className={`${styles.card} ${styles.cardEdenai}`}>
             <div className={styles.cardHeader}>
@@ -381,42 +417,6 @@ export default function Stats() {
             </div>
           )}
           </section>
-          )}
-
-          {/* Claude-Abo-Nutzung (Sitzungs- & Wochenlimit) */}
-          {claudeEnabled && (
-            <section className={`${styles.card} ${styles.cardClaude}`}>
-              <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>Claude Abo</h2>
-                {claudeUsage?.subscriptionType && (
-                  <span className={styles.cardMeta}>
-                    {claudeUsage.subscriptionType.toUpperCase()}
-                  </span>
-                )}
-              </div>
-
-              {loading && !data ? (
-                <p className={styles.empty}>Lädt…</p>
-              ) : !claudeUsage || claudeUsage.configured === false ? (
-                <div className={styles.unconfigured}>
-                  <p className={styles.empty}>Claude ist nicht konfiguriert.</p>
-                  <p className={styles.hint}>
-                    Trage einen Token unter{' '}
-                    <strong>Einstellungen → Stats &amp; Monitoring</strong> ein.
-                  </p>
-                </div>
-              ) : claudeUsage.error ? (
-                <p className={styles.error}>{claudeUsage.error}</p>
-              ) : claudeWindows.length === 0 ? (
-                <p className={styles.empty}>Keine Nutzungsdaten verfügbar.</p>
-              ) : (
-                <div className={styles.usageList}>
-                  {claudeWindows.map(({ value, win }) => (
-                    <UsageMeter key={value} label={CLAUDE_LABELS[value]} win={win} />
-                  ))}
-                </div>
-              )}
-            </section>
           )}
         </div>
       </div>
