@@ -85,9 +85,8 @@ Tokens werden in einer lokalen SQLite-Datenbank gespeichert, nie im Browser.
    ```
 4. Kiosk-Autostart:
    ```bash
-   # Chromium + Tools zum Ausblenden des Mauszeigers installieren
-   # (xdotool für X11, wlrctl für Wayland/labwc – schadet nicht, beide zu installieren)
-   sudo apt update && sudo apt install -y chromium unclutter xdotool wlrctl
+   # Chromium + unclutter installieren
+   sudo apt update && sudo apt install -y chromium unclutter
    # Desktop-Datei in den Autostart-Ordner kopieren
    mkdir -p ~/.config/autostart
    cp pi/autostart.desktop ~/.config/autostart/
