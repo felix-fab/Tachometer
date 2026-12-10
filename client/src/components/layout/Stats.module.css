@@ -59,6 +59,9 @@
 }
 
 .rightColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
   min-width: 0;
 }
 
@@ -109,6 +112,12 @@
 .cardEdenai {
   background:
     radial-gradient(120% 120% at 50% 0%, rgba(232, 134, 42, 0.12), transparent 55%),
+    var(--panel);
+}
+
+.cardClaude {
+  background:
+    radial-gradient(120% 120% at 50% 0%, rgba(217, 119, 87, 0.12), transparent 55%),
     var(--panel);
 }
 
@@ -208,6 +217,72 @@
 
 .balanceRow .balanceValue {
   font-size: clamp(1.4rem, 4.5vw, 2rem);
+}
+
+/* Claude subscription usage meters. */
+.usageList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.usageRow {
+  --usage-color: var(--success);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: var(--chip-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.usageRow[data-level='warn'] {
+  --usage-color: #f59e0b;
+}
+
+.usageRow[data-level='bad'] {
+  --usage-color: var(--danger);
+}
+
+.usageHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.usageLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.usagePct {
+  font-size: clamp(1.2rem, 3.5vw, 1.6rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--usage-color);
+}
+
+.usageTrack {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.usageFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--usage-color);
+  box-shadow: 0 0 8px var(--usage-color);
+  transition: width 0.6s ease;
+}
+
+.usageReset {
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 .websiteList {

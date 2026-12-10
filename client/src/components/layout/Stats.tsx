@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchMonitor } from '../../api';
-import type { MonitorResponse } from '../../types';
+import type { ClaudeUsage, ClaudeUsageValue, ClaudeUsageWindow, MonitorResponse } from '../../types';
 import { autoRefreshMs } from '../../constants';
 import { onRefresh } from '../../refresh';
 import Clock from '../widgets/Clock';
@@ -103,6 +103,73 @@ function TrendArrow({
   );
 }
 
+/** Human-readable time until a reset, e.g. "in 2 Std. 14 Min." or "Mo., 14:00". */
+function formatReset(resetsAt: string | null): string | null {
+  if (!resetsAt) return null;
+  const date = new Date(resetsAt);
+  const diffMs = date.getTime() - Date.now();
+  if (!Number.isFinite(diffMs)) return null;
+  if (diffMs <= 0) return 'Reset steht an';
+  const totalMin = Math.round(diffMs / 60_000);
+  if (totalMin < 60) return `Reset in ${totalMin} Min.`;
+  if (totalMin < 24 * 60) {
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return `Reset in ${h} Std.${m ? ` ${m} Min.` : ''}`;
+  }
+  return `Reset ${new Intl.DateTimeFormat('de-DE', {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)}`;
+}
+
+const CLAUDE_LABELS: Record<ClaudeUsageValue, string> = {
+  session: 'Sitzungslimit (5 Std.)',
+  weekly: 'Wochenlimit · alle Modelle',
+  weekly_opus: 'Wochenlimit · Opus',
+  weekly_sonnet: 'Wochenlimit · Sonnet',
+};
+
+function claudeWindow(usage: ClaudeUsage, value: ClaudeUsageValue): ClaudeUsageWindow | null {
+  switch (value) {
+    case 'session':
+      return usage.session ?? null;
+    case 'weekly':
+      return usage.weekly ?? null;
+    case 'weekly_opus':
+      return usage.weeklyOpus ?? null;
+    case 'weekly_sonnet':
+      return usage.weeklySonnet ?? null;
+  }
+}
+
+/** One usage limit with a progress bar (green → orange → red). */
+function UsageMeter({ label, win }: { label: string; win: ClaudeUsageWindow }) {
+  const pct = Math.round(win.percent);
+  const level = pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok';
+  const reset = formatReset(win.resetsAt);
+  return (
+    <div className={styles.usageRow} data-level={level}>
+      <div className={styles.usageHead}>
+        <span className={styles.usageLabel}>{label}</span>
+        <span className={styles.usagePct}>{pct} %</span>
+      </div>
+      <div
+        className={styles.usageTrack}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-label={label}
+      >
+        <div className={styles.usageFill} style={{ width: `${pct}%` }} />
+      </div>
+      {reset && <span className={styles.usageReset}>{reset}</span>}
+    </div>
+  );
+}
+
 export default function Stats() {
   const { settings } = useSettings();
   const refreshMs = autoRefreshMs(settings);
@@ -145,6 +212,17 @@ export default function Stats() {
   const usage = edenai?.usageData ?? null;
 
   // EdenAI is "configured" if a management key is set and we have at least one value.
+  const edenaiEnabled = edenaiDisplay.enabled !== false;
+
+  const claude = data?.claude;
+  const claudeEnabled = claude?.display.enabled === true;
+  const claudeUsage = claude?.usageData ?? null;
+  const claudeWindows = claudeUsage
+    ? (claude?.display.values ?? [])
+        .map((value) => ({ value, win: claudeWindow(claudeUsage, value) }))
+        .filter((e): e is { value: ClaudeUsageValue; win: ClaudeUsageWindow } => e.win !== null)
+    : [];
+
   const edenaiConfigured =
     (balance?.configured === true && !balance.error) ||
     (usage !== null && !usage.error);
@@ -237,6 +315,7 @@ export default function Stats() {
 
         <div className={styles.rightColumn}>
           {/* EdenAI stats (rechts neben der Uhr) */}
+          {edenaiEnabled && (
           <section className={`${styles.card} ${styles.cardEdenai}`}>
             <div className={styles.cardHeader}>
               <h2 className={styles.cardTitle}>EdenAI</h2>
@@ -302,6 +381,43 @@ export default function Stats() {
             </div>
           )}
           </section>
+          )}
+
+          {/* Claude-Abo-Nutzung (Sitzungs- & Wochenlimit) */}
+          {claudeEnabled && (
+            <section className={`${styles.card} ${styles.cardClaude}`}>
+              <div className={styles.cardHeader}>
+                <h2 className={styles.cardTitle}>Claude Abo</h2>
+                {claudeUsage?.subscriptionType && (
+                  <span className={styles.cardMeta}>
+                    {claudeUsage.subscriptionType.toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              {loading && !data ? (
+                <p className={styles.empty}>Lädt…</p>
+              ) : !claudeUsage || claudeUsage.configured === false ? (
+                <div className={styles.unconfigured}>
+                  <p className={styles.empty}>Claude ist nicht konfiguriert.</p>
+                  <p className={styles.hint}>
+                    Trage einen Token unter{' '}
+                    <strong>Einstellungen → Stats &amp; Monitoring</strong> ein.
+                  </p>
+                </div>
+              ) : claudeUsage.error ? (
+                <p className={styles.error}>{claudeUsage.error}</p>
+              ) : claudeWindows.length === 0 ? (
+                <p className={styles.empty}>Keine Nutzungsdaten verfügbar.</p>
+              ) : (
+                <div className={styles.usageList}>
+                  {claudeWindows.map(({ value, win }) => (
+                    <UsageMeter key={value} label={CLAUDE_LABELS[value]} win={win} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
       </SettingsContext.Provider>

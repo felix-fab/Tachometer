@@ -6,6 +6,7 @@ import {
   edenaiDisplayConfig,
   probeUrls,
 } from '../services/monitor.js';
+import { claudeDisplayConfig, getClaudeUsage } from '../services/claude.js';
 
 const router = Router();
 
@@ -14,18 +15,24 @@ router.get(
   '/',
   asyncHandler(async (req, res) => {
     const display = edenaiDisplayConfig();
+    const claudeDisplay = claudeDisplayConfig();
+    const edenaiOn = display.enabled;
 
-    const balancePromise = display.values.includes('balance')
+    const balancePromise = edenaiOn && display.values.includes('balance')
       ? getEdenaiBalance()
       : Promise.resolve(null);
     const usagePromise =
-      display.values.includes('usage') || display.values.includes('calls')
+      edenaiOn && (display.values.includes('usage') || display.values.includes('calls'))
         ? getEdenaiUsage(display.periodDays)
         : Promise.resolve(null);
+    const claudePromise = claudeDisplay.enabled
+      ? getClaudeUsage(claudeDisplay)
+      : Promise.resolve(null);
 
-    const [balance, usage, websites] = await Promise.all([
+    const [balance, usage, claude, websites] = await Promise.all([
       balancePromise,
       usagePromise,
+      claudePromise,
       probeUrls(),
     ]);
 
@@ -38,8 +45,11 @@ router.get(
     }
     edenai.display = display;
 
+    const { credentialsPath: _path, ...claudePublicDisplay } = claudeDisplay;
+
     res.json({
       edenai,
+      claude: { display: claudePublicDisplay, usageData: claude },
       websites,
       updatedAt: new Date().toISOString(),
     });

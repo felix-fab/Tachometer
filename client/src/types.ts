@@ -75,6 +75,10 @@ export interface Settings {
   monitor_urls?: (string | MonitorSite)[];
   /** Which EdenAI values to show and over what period. */
   edenai_display?: EdenaiDisplayConfig;
+  /** Masked Claude OAuth token (only last 4 chars visible). */
+  claude_token?: string;
+  /** Claude subscription usage display options. */
+  claude_display?: ClaudeDisplayConfig;
   /** Whether the dashboard/stats auto-rotation is enabled. */
   auto_rotate_enabled?: boolean;
   /** Seconds to wait before switching between dashboard and stats. */
@@ -148,6 +152,8 @@ export interface EdenaiUsage {
 
 /** Configured EdenAI display options (which values + period). */
 export interface EdenaiDisplayConfig {
+  /** Whether the EdenAI card is shown (and EdenAI is queried at all). */
+  enabled?: boolean;
   values: ('balance' | 'usage' | 'calls')[];
   periodDays: number;
 }
@@ -159,9 +165,46 @@ export interface EdenaiMonitor {
   usageData?: EdenaiUsage | null;
 }
 
+/** Which Claude usage windows can be displayed. */
+export type ClaudeUsageValue = 'session' | 'weekly' | 'weekly_opus' | 'weekly_sonnet';
+
+/** Configured Claude subscription usage display options. */
+export interface ClaudeDisplayConfig {
+  enabled: boolean;
+  values: ClaudeUsageValue[];
+  /** Path to Claude Code's credentials file on the server (optional). */
+  credentialsPath?: string;
+}
+
+/** One usage window of the Claude subscription. */
+export interface ClaudeUsageWindow {
+  /** Utilization of the limit in percent (0–100). */
+  percent: number;
+  /** ISO timestamp when the window resets (may be null). */
+  resetsAt: string | null;
+}
+
+/** Claude subscription usage as reported by the server. */
+export interface ClaudeUsage {
+  configured: boolean;
+  session?: ClaudeUsageWindow | null;
+  weekly?: ClaudeUsageWindow | null;
+  weeklyOpus?: ClaudeUsageWindow | null;
+  weeklySonnet?: ClaudeUsageWindow | null;
+  subscriptionType?: string | null;
+  error?: string;
+}
+
+/** Claude section of the monitor response. */
+export interface ClaudeMonitor {
+  display: Omit<ClaudeDisplayConfig, 'credentialsPath'>;
+  usageData: ClaudeUsage | null;
+}
+
 /** Response of GET /api/monitor. */
 export interface MonitorResponse {
   edenai: EdenaiMonitor;
+  claude?: ClaudeMonitor;
   websites: WebsiteProbe[];
   updatedAt: string;
 }

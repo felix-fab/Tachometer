@@ -7,13 +7,27 @@ import {
 import { useSettings, useWidgets } from '../../state/hooks';
 import { triggerRefresh } from '../../refresh';
 import { widgetIds } from '../widgets';
-import type { AuthStatus, ProviderStatus, Widget, WidgetConfig } from '../../types';
+import type {
+  AuthStatus,
+  ClaudeUsageValue,
+  ProviderStatus,
+  Widget,
+  WidgetConfig,
+} from '../../types';
 import styles from './Settings.module.css';
 
 interface Message {
   type: 'success' | 'error';
   text: string;
 }
+
+/** Claude usage windows that can be shown on the stats page. */
+const CLAUDE_VALUE_OPTIONS: { value: ClaudeUsageValue; label: string; hint: string }[] = [
+  { value: 'session', label: 'Sitzungslimit (5 Std.)', hint: 'Kurzfristiges Limit, setzt sich alle 5 Stunden zurück' },
+  { value: 'weekly', label: 'Wochenlimit (alle Modelle)', hint: 'Setzt sich wöchentlich zurück' },
+  { value: 'weekly_opus', label: 'Wochenlimit Opus', hint: 'Nur falls dein Abo ein separates Opus-Limit hat' },
+  { value: 'weekly_sonnet', label: 'Wochenlimit Sonnet', hint: 'Nur falls dein Abo ein separates Sonnet-Limit hat' },
+];
 
 const ACCENT_PRESETS = ['#e8862a', '#f59e0b', '#ef4444', '#a855f7', '#22c55e', '#3b82f6'];
 
@@ -98,7 +112,7 @@ function providerStatusLabel(status: ProviderStatus): { label: string; cls: stri
 }
 
 export default function Settings() {
-  const { settings, save: saveSettings, loading } = useSettings();
+  const { settings, save: saveSettings, loading, refresh: refreshSettings } = useSettings();
   const { widgets, saveWidget } = useWidgets();
 
   const [auth, setAuth] = useState<AuthStatus | null>(null);
@@ -107,6 +121,11 @@ export default function Settings() {
   const [urlsText, setUrlsText] = useState('');
   const [edenaiValues, setEdenaiValues] = useState<string[]>([]);
   const [periodDays, setPeriodDays] = useState(30);
+  const [edenaiEnabled, setEdenaiEnabled] = useState(true);
+  const [claudeEnabled, setClaudeEnabled] = useState(false);
+  const [claudeValues, setClaudeValues] = useState<ClaudeUsageValue[]>(['session', 'weekly']);
+  const [claudeToken, setClaudeToken] = useState('');
+  const [claudeCredentialsPath, setClaudeCredentialsPath] = useState('');
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(60);
   const [autoRotateEnabled, setAutoRotateEnabled] = useState(false);
@@ -155,6 +174,12 @@ export default function Settings() {
     if (settings.edenai_display) {
       setEdenaiValues(settings.edenai_display.values);
       setPeriodDays(settings.edenai_display.periodDays || 30);
+      setEdenaiEnabled(settings.edenai_display.enabled !== false);
+    }
+    if (settings.claude_display) {
+      setClaudeEnabled(settings.claude_display.enabled === true);
+      setClaudeValues(settings.claude_display.values ?? ['session', 'weekly']);
+      setClaudeCredentialsPath(settings.claude_display.credentialsPath ?? '');
     }
     if (settings.auto_refresh_enabled !== undefined) {
       setAutoRefreshEnabled(settings.auto_refresh_enabled);
@@ -176,9 +201,18 @@ export default function Settings() {
   const originalPeriod = settings.edenai_display?.periodDays ?? 30;
   const edenaiChanged =
     edenaiValues.slice().sort().join(',') !== originalEdenaiValues.join(',') ||
-    periodDays !== originalPeriod;
+    periodDays !== originalPeriod ||
+    edenaiEnabled !== (settings.edenai_display?.enabled !== false);
+  const originalClaude = settings.claude_display;
+  const claudeChanged =
+    claudeToken.trim() !== '' ||
+    claudeEnabled !== (originalClaude?.enabled === true) ||
+    claudeValues.slice().sort().join(',') !==
+      (originalClaude?.values ?? ['session', 'weekly']).slice().sort().join(',') ||
+    claudeCredentialsPath.trim() !== (originalClaude?.credentialsPath ?? '');
   const hasUnsaved =
     edenaiKey.trim() !== '' || urlsText.trim() !== originalUrls || edenaiChanged ||
+    claudeChanged ||
     autoRefreshEnabled !== (settings.auto_refresh_enabled === true) ||
     autoRefreshSeconds !== (settings.auto_refresh_seconds ?? 60) ||
     autoRotateEnabled !== (settings.auto_rotate_enabled === true) ||
@@ -192,7 +226,14 @@ export default function Settings() {
       // Normalize the URLs textarea into the stored {title, url} format.
       patch.monitor_urls = textToMonitor(urlsText);
       // EdenAI display configuration.
-      patch.edenai_display = { values: edenaiValues, periodDays };
+      patch.edenai_display = { enabled: edenaiEnabled, values: edenaiValues, periodDays };
+      // Claude subscription usage configuration.
+      if (claudeToken.trim()) patch.claude_token = claudeToken.trim();
+      patch.claude_display = {
+        enabled: claudeEnabled,
+        values: claudeValues,
+        credentialsPath: claudeCredentialsPath.trim(),
+      };
       // Auto refresh / rotate configuration.
       patch.auto_refresh_enabled = autoRefreshEnabled;
       patch.auto_refresh_seconds = autoRefreshSeconds;
@@ -200,6 +241,9 @@ export default function Settings() {
       patch.auto_rotate_seconds = autoRotateSeconds;
       await saveSettings(patch as never);
       setEdenaiKey('');
+      setClaudeToken('');
+      // Re-read from the server so secrets are shown masked again.
+      await refreshSettings();
       showMessage('success', 'Einstellungen gespeichert.');
       // Reload all data-driven views (calendar, Vikunja, stats) so the
       // changes (monitored sites, intervals, …) are applied immediately.
@@ -213,6 +257,23 @@ export default function Settings() {
     setEdenaiValues((prev) =>
       prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]
     );
+  };
+
+  const toggleClaudeValue = (value: ClaudeUsageValue) => {
+    setClaudeValues((prev) =>
+      prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]
+    );
+  };
+
+  const handleRemoveClaudeToken = async () => {
+    try {
+      await saveSettings({ claude_token: null } as never);
+      await refreshSettings();
+      showMessage('success', 'Claude-Token entfernt.');
+      triggerRefresh();
+    } catch (err) {
+      showMessage('error', `Entfernen fehlgeschlagen: ${err instanceof Error ? err.message : ''}`);
+    }
   };
 
   const handleDisconnect = async (provider: 'google') => {
@@ -580,82 +641,210 @@ export default function Settings() {
       <section id="stats-monitoring" className={styles.section}>
         <h2 className={styles.sectionTitle}>Stats &amp; Monitoring</h2>
         <p className={styles.sectionHint}>
-          Konfiguriere den Stats-Reiter: EdenAI-Daten und überwachte Webseiten.
+          Konfiguriere den Stats-Reiter: EdenAI, Claude-Abo-Nutzung und überwachte Webseiten.
         </p>
 
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="edenai-key">
-            EdenAI API-Key
-          </label>
-          {settings.edenai_key && (
-            <div className={styles.hint}>Aktueller Key: {settings.edenai_key}</div>
+        {/* ---------- EdenAI ---------- */}
+        <div className={styles.widgetCard}>
+          <div className={styles.widgetHeader}>
+            <div className={styles.rowText}>
+              <span className={styles.widgetName}>EdenAI</span>
+              <span className={styles.rowHint}>Guthaben, Verbrauch und Calls anzeigen</span>
+            </div>
+            <div className={styles.toggle}>
+              <input
+                type="checkbox"
+                className={styles.toggleInput}
+                checked={edenaiEnabled}
+                onChange={(e) => setEdenaiEnabled(e.target.checked)}
+                aria-label="EdenAI anzeigen"
+              />
+              <span className={styles.toggleTrack} />
+              <span className={styles.toggleThumb} />
+            </div>
+          </div>
+
+          {edenaiEnabled && (
+            <div className={styles.widgetOptions}>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="edenai-key">
+                  API-Key
+                </label>
+                {settings.edenai_key && (
+                  <div className={styles.hint}>Aktueller Key: {settings.edenai_key}</div>
+                )}
+                <input
+                  id="edenai-key"
+                  type="password"
+                  className={styles.textInput}
+                  placeholder={
+                    settings.edenai_key
+                      ? 'Neuen Key eingeben (bestehender bleibt erhalten)'
+                      : 'mgmt-eden-…'
+                  }
+                  value={edenaiKey}
+                  onChange={(e) => setEdenaiKey(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel}>Angezeigte Werte</label>
+                <div className={styles.checkboxGroup}>
+                  <label className={styles.checkboxItem}>
+                    <input
+                      type="checkbox"
+                      checked={edenaiValues.includes('balance')}
+                      onChange={() => toggleEdenaiValue('balance')}
+                    />
+                    Aktuelles Guthaben
+                  </label>
+                  <label className={styles.checkboxItem}>
+                    <input
+                      type="checkbox"
+                      checked={edenaiValues.includes('usage')}
+                      onChange={() => toggleEdenaiValue('usage')}
+                    />
+                    Verbrauch (Kosten)
+                  </label>
+                  <label className={styles.checkboxItem}>
+                    <input
+                      type="checkbox"
+                      checked={edenaiValues.includes('calls')}
+                      onChange={() => toggleEdenaiValue('calls')}
+                    />
+                    Anzahl der Calls
+                  </label>
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="period-days">
+                  Zeitraum für Verbrauch &amp; Calls
+                </label>
+                <select
+                  id="period-days"
+                  className={styles.select}
+                  value={periodDays}
+                  onChange={(e) => setPeriodDays(Number(e.target.value))}
+                >
+                  <option value={7}>Letzte 7 Tage</option>
+                  <option value={30}>Letzte 30 Tage</option>
+                  <option value={90}>Letzte 90 Tage</option>
+                </select>
+              </div>
+            </div>
           )}
-          <input
-            id="edenai-key"
-            type="password"
-            className={styles.textInput}
-            placeholder={
-              settings.edenai_key
-                ? 'Neuen Key eingeben (bestehender bleibt erhalten)'
-                : 'mgmt-eden-…'
-            }
-            value={edenaiKey}
-            onChange={(e) => setEdenaiKey(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
         </div>
 
-        <div className={styles.field}>
-          <label className={styles.fieldLabel}>EdenAI-Anzeige-Werte</label>
-          <div className={styles.hint}>
-            Wähle, welche Werte im Stats-Reiter angezeigt werden und über welchen Zeitraum.
+        {/* ---------- Claude Abo ---------- */}
+        <div className={styles.widgetCard}>
+          <div className={styles.widgetHeader}>
+            <div className={styles.rowText}>
+              <span className={styles.widgetName}>Claude Abo</span>
+              <span className={styles.rowHint}>
+                Auslastung von Sitzungs- und Wochenlimit (Pro/Max)
+              </span>
+            </div>
+            <div className={styles.toggle}>
+              <input
+                type="checkbox"
+                className={styles.toggleInput}
+                checked={claudeEnabled}
+                onChange={(e) => setClaudeEnabled(e.target.checked)}
+                aria-label="Claude-Abo-Nutzung anzeigen"
+              />
+              <span className={styles.toggleTrack} />
+              <span className={styles.toggleThumb} />
+            </div>
           </div>
-          <div className={styles.checkboxGroup}>
-            <label className={styles.checkboxItem}>
-              <input
-                type="checkbox"
-                checked={edenaiValues.includes('balance')}
-                onChange={() => toggleEdenaiValue('balance')}
-              />
-              Aktuelles Guthaben
-            </label>
-            <label className={styles.checkboxItem}>
-              <input
-                type="checkbox"
-                checked={edenaiValues.includes('usage')}
-                onChange={() => toggleEdenaiValue('usage')}
-              />
-              Verbrauch (Kosten)
-            </label>
-            <label className={styles.checkboxItem}>
-              <input
-                type="checkbox"
-                checked={edenaiValues.includes('calls')}
-                onChange={() => toggleEdenaiValue('calls')}
-              />
-              Anzahl der Calls
-            </label>
-          </div>
+
+          {claudeEnabled && (
+            <div className={styles.widgetOptions}>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel}>Angezeigte Limits</label>
+                <div className={styles.checkboxGroup}>
+                  {CLAUDE_VALUE_OPTIONS.map((opt) => (
+                    <label key={opt.value} className={styles.checkboxItem} title={opt.hint}>
+                      <input
+                        type="checkbox"
+                        checked={claudeValues.includes(opt.value)}
+                        onChange={() => toggleClaudeValue(opt.value)}
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+                <div className={styles.hint}>
+                  Claude hat kein Tageslimit – das kurzfristige Limit ist ein rollierendes
+                  5-Stunden-Fenster, dazu kommt das Wochenlimit.
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="claude-token">
+                  OAuth-Token (optional)
+                </label>
+                {settings.claude_token && (
+                  <div className={styles.rowActions} style={{ justifyContent: 'space-between' }}>
+                    <span className={styles.hint}>Aktueller Token: {settings.claude_token}</span>
+                    <button
+                      type="button"
+                      className={`${styles.button} ${styles.buttonDanger}`}
+                      onClick={handleRemoveClaudeToken}
+                    >
+                      Entfernen
+                    </button>
+                  </div>
+                )}
+                <input
+                  id="claude-token"
+                  type="password"
+                  className={styles.textInput}
+                  placeholder={
+                    settings.claude_token
+                      ? 'Neuen Token eingeben (bestehender bleibt erhalten)'
+                      : 'sk-ant-oat01-…'
+                  }
+                  value={claudeToken}
+                  onChange={(e) => setClaudeToken(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <div className={styles.hint}>
+                  Ohne Token liest der Server das Login von Claude Code aus der
+                  Credentials-Datei (siehe unten). Das ist empfohlen, weil Claude Code den
+                  Token dort selbst erneuert.
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="claude-credentials">
+                  Pfad zur Credentials-Datei (optional)
+                </label>
+                <input
+                  id="claude-credentials"
+                  type="text"
+                  className={styles.textInput}
+                  placeholder="~/.claude/.credentials.json"
+                  value={claudeCredentialsPath}
+                  onChange={(e) => setClaudeCredentialsPath(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <div className={styles.hint}>
+                  Leer lassen für den Standardpfad <code>~/.claude/.credentials.json</code> des
+                  Server-Benutzers. Dafür muss Claude Code auf dem Server einmal mit{' '}
+                  <code>claude</code> → <code>/login</code> angemeldet werden.
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="period-days">
-            Zeitraum für Verbrauch &amp; Calls
-          </label>
-          <select
-            id="period-days"
-            className={styles.select}
-            value={periodDays}
-            onChange={(e) => setPeriodDays(Number(e.target.value))}
-          >
-            <option value={7}>Letzte 7 Tage</option>
-            <option value={30}>Letzte 30 Tage</option>
-            <option value={90}>Letzte 90 Tage</option>
-          </select>
-        </div>
-
-        <div className={styles.field}>
+        {/* ---------- Webseiten ---------- */}
+        <div className={styles.field} style={{ marginTop: '0.5rem' }}>
           <label className={styles.fieldLabel} htmlFor="monitor-urls">
             Überwachte Webseiten
           </label>

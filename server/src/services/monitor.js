@@ -65,14 +65,16 @@ export function edenaiDisplayConfig() {
           ['balance', 'usage', 'calls'].includes(v)
         );
         const periodDays = Math.min(366, Math.max(1, Number(parsed.periodDays) || 30));
-        return { values, periodDays };
+        // Older stored configs have no `enabled` flag → treat as enabled.
+        const enabled = parsed.enabled !== false;
+        return { enabled, values, periodDays };
       }
     } catch {
       /* fall through to default */
     }
   }
   // Default: show balance + usage over the last 30 days.
-  return { values: ['balance', 'usage'], periodDays: 30 };
+  return { enabled: true, values: ['balance', 'usage'], periodDays: 30 };
 }
 
 /** True when an EdenAI management key is configured. */

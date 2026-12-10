@@ -13,6 +13,8 @@ const SETTING_KEYS = [
   'edenai_key',
   'monitor_urls',
   'edenai_display',
+  'claude_token',
+  'claude_display',
   'auto_rotate_enabled',
   'auto_rotate_seconds',
   'auto_refresh_enabled',
@@ -31,13 +33,13 @@ const BOOLEAN_KEYS = new Set([
 const NUMBER_KEYS = new Set(['auto_refresh_seconds', 'auto_rotate_seconds']);
 
 // Keys that hold secrets; only a masked placeholder is returned to the client.
-const SECRET_KEYS = new Set(['edenai_key']);
+const SECRET_KEYS = new Set(['edenai_key', 'claude_token']);
 
 // Keys that are stored/returned as JSON arrays.
 const ARRAY_KEYS = new Set(['monitor_urls']);
 
 // Keys that are stored/returned as JSON objects.
-const JSON_KEYS = new Set(['edenai_display']);
+const JSON_KEYS = new Set(['edenai_display', 'claude_display']);
 
 /** Mask a secret so only the last 4 chars are visible, e.g. "••••1234". */
 function maskSecret(value) {
@@ -90,6 +92,11 @@ router.put('/', (req, res) => {
   for (const key of SECRET_KEYS) {
     if (key in allowed) {
       const value = allowed[key];
+      // An explicit null removes the stored secret.
+      if (value === null) {
+        allowed[key] = '';
+        continue;
+      }
       if (value === '' || (typeof value === 'string' && value.includes('••••'))) {
         delete allowed[key];
       }
